@@ -12,6 +12,7 @@
 | --- | --- | --- |
 | 01 | [使用教程（ClickHouse 教程）整页](https://github.com/2182977liu-bit/clickhouse-qa-notes/blob/main/notes/01-clickhouse-tutorial.md) | 单节点设置、客户端快速提示、导入示例数据集、查询示例、集群部署，五个部分逐条注释 |
 | 02 | [表引擎：MergeTree 与 ReplacingMergeTree](https://github.com/2182977liu-bit/clickhouse-qa-notes/blob/main/notes/02-table-engines-mergetree.md) | 引擎是什么、MergeTree 的存储与合并机制、ReplacingMergeTree 的去重规则与 FINAL、两者关系与选型 |
+| 03 | [ALL 子句：`SELECT sum(ALL number) FROM numbers(10)`](https://github.com/2182977liu-bit/clickhouse-qa-notes/blob/main/notes/03-select-all-clause.md) | 逐字拆解 SELECT / sum / ALL / number / numbers(10)，讲清聚合函数、ALL 与 DISTINCT、`:=' 不是 SQL |
 
 ## 访问说明
 
@@ -19,6 +20,7 @@
 
 - [01 raw](https://raw.githubusercontent.com/2182977liu-bit/clickhouse-qa-notes/main/notes/01-clickhouse-tutorial.md)
 - [02 raw](https://raw.githubusercontent.com/2182977liu-bit/clickhouse-qa-notes/main/notes/02-table-engines-mergetree.md)
+- [03 raw](https://raw.githubusercontent.com/2182977liu-bit/clickhouse-qa-notes/main/notes/03-select-all-clause.md)
 
 ## 写作约定
 
@@ -28,6 +30,7 @@ notes/
   02-....md
 ```
 
+- **注释细到参数级**：每个参数都要写清「是什么、干什么、默认值、能不能省」，不要只注释整行命令。
 - **同一页不拆篇**：同一页面内的多次提问，全部合并进该页对应的那一篇。
 - **问到第二次就整页补齐**：不是补一个小节，而是把整页从头到尾整理进来，避免第三次、第四次再返工。
 - 每篇固定结构：
