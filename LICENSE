@@ -1,0 +1,12 @@
+# 许可协议
+
+本仓库的文档内容（`README.md`、`notes/` 下的全部 Markdown）采用
+**知识共享 署名 4.0 国际许可协议（CC BY 4.0）** 授权。
+
+- 协议全文：<https://creativecommons.org/licenses/by/4.0/legalcode.zh-hans>
+- 协议摘要：<https://creativecommons.org/licenses/by/4.0/deed.zh>
+
+你可以自由地共享（复制、转载）与演绎（改写、二次创作），包括商业用途，
+唯一条件是**署名**：注明来源为本仓库及其链接。
+
+文中出现的命令片段、SQL 示例属于通用技术知识，可不受限制地使用。
