@@ -11,6 +11,7 @@
 | 编号 | 篇目 | 内容 |
 | --- | --- | --- |
 | 01 | [ClickHouse 客户端的快速提示](notes/01-clickhouse-client-quick-tips.md) | 交互模式、多行输入、批处理、从文件导入，四组 `clickhouse-client` 命令逐行注释 |
+| 02 | [导入示例数据集 → 集群部署](notes/02-sample-dataset-to-cluster.md) | 下载解压、建库建表（MergeTree / CollapsingMergeTree）、TSV 导入、OPTIMIZE、两条分析 SQL、分布式表与副本配置，全段逐条注释 |
 
 ## 目录约定
 
