@@ -11,7 +11,7 @@
 | 编号 | 篇目（对应文档页面） | 覆盖内容 |
 | --- | --- | --- |
 | 01 | [使用教程（ClickHouse 教程）整页](https://github.com/2182977liu-bit/clickhouse-qa-notes/blob/main/notes/01-clickhouse-tutorial.md) | 单节点设置、客户端快速提示、导入示例数据集、查询示例、集群部署，五个部分逐条注释 |
-| 02 | [表引擎：MergeTree 与 ReplacingMergeTree](https://github.com/2182977liu-bit/clickhouse-qa-notes/blob/main/notes/02-table-engines-mergetree.md) | 引擎是什么、MergeTree 的存储与合并机制、ReplacingMergeTree 的去重规则与 FINAL、两者关系与选型 |
+| 02 | [表引擎：MergeTree 与 ReplacingMergeTree](https://github.com/2182977liu-bit/clickhouse-qa-notes/blob/main/notes/02-table-engines-mergetree.md) | 引擎是什么、MergeTree 的存储与合并机制、**分区指定 PARTITION BY 逐项拆解**、ReplacingMergeTree 的去重规则与 FINAL、两者关系与选型 |
 | 03 | [ALL 子句：`SELECT sum(ALL number) FROM numbers(10)`](https://github.com/2182977liu-bit/clickhouse-qa-notes/blob/main/notes/03-select-all-clause.md) | 逐字拆解 SELECT / sum / ALL / number / numbers(10)，讲清聚合函数、ALL 与 DISTINCT、`:=' 不是 SQL |
 | 04 | [SQL 参考 · 主目录](https://github.com/2182977liu-bit/clickhouse-qa-notes/blob/main/notes/04-sql-reference-index.md) | 445 篇文档的八大分类、根目录 6 个文件、从哪开始读的路线图 |
 | 05 | [语法](https://github.com/2182977liu-bit/clickhouse-qa-notes/blob/main/notes/05-sql-syntax.md) | 查询解析器、注释、关键字、标识符、字面量、查询参数、函数与别名的写法规则 |

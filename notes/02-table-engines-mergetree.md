@@ -89,6 +89,127 @@ part 多了以后，后台线程会把几个小 part 合成一个大 part ——
 
 所以同一用户被插入了 10 次，MergeTree 里就是 10 行，合并多少次都还是 10 行。
 
+### 2.6 分区指定（PARTITION BY）到底是什么
+
+先给一句定义：**分区指定 = 建表时写在 `PARTITION BY` 后面的那个表达式，它把每一行算出一个「分区名」，同名的行归到同一个目录里。**
+
+`PARTITION BY` 不是「指定某个分区」，而是「指定分区规则」。你永远不指定「这次插入进 201901 分区」，而是让 ClickHouse 按每行的值自己算。
+
+#### 子句长什么样
+
+```sql
+CREATE TABLE visits
+(
+    VisitDate Date,        -- 列名：访问日期；类型 Date，只到天
+    Hour UInt8,            -- 列名：小时；UInt8 无符号 8 位整数，0~255
+    ClientID UUID          -- 列名：客户端标识；UUID 类型，自动生成或外部传入
+)
+ENGINE = MergeTree()                 -- 引擎：MergeTree 家族才支持分区；括号里没有参数
+PARTITION BY toYYYYMM(VisitDate)     -- 分区键：把 VisitDate 转成「年月」数字，如 202601
+ORDER BY Hour;                       -- 排序键：part 内部按 Hour 排序，同时充当稀疏索引
+```
+
+逐段解释：
+
+| 片段 | 是什么 | 干什么 | 能否省略 |
+| --- | --- | --- | --- |
+| `PARTITION BY` | 子句关键字 | 声明分区规则 | ✅ 可省，省了就是「单分区」 |
+| `toYYYYMM(VisitDate)` | 分区表达式 | 每行算出一个分区值；`Date` 进、`UInt32` 出，形如 `202601` | — |
+| 表达式里的列 | 必须是表里的列（或列的确定性函数） | 不能引用别的表、不能用 `now()` 这类不定值 | — |
+| 分区名 | 表达式结果的字符串形式 | 就是磁盘上的目录名，`system.parts` 里 `partition` 列的值 | 自动生成 |
+| `ORDER BY` | 排序键 | part 内部排序；**和分区是两件不同的事** | ❌ 必填（可写 `tuple()`） |
+
+#### 分区名是怎么来的
+
+- `PARTITION BY toYYYYMM(VisitDate)` → 分区名 `201901`、`201902`；
+- `PARTITION BY (toMonday(StartDate), EventType)` → 元组，分区名形如 `(2026-01-05, 'click')` 这种多值组合；
+- `PARTITION BY tuple()` → 只有一个分区，名为 `all`（等价于不分区）。
+
+想知道某行落在哪个分区，可以直接查虚拟列：
+
+```sql
+SELECT _partition_id, _partition_value, VisitDate FROM visits LIMIT 5;
+-- _partition_id   ：分区名（字符串），如 201901
+-- _partition_value：分区表达式的原始值（元组），如 (201901)
+```
+
+#### 磁盘上长什么样
+
+```
+/var/lib/clickhouse/data/default/visits/
+├── 201901_1_9_2_11/     # 分区名_最小块_最大块_层级_mutation版本
+├── 201902_4_11_2_11/
+└── detached/            # 被 DETACH 或损坏的 part
+```
+
+**分区 = 一级目录；part = 目录下的子目录。** 合并只在同一个分区目录内发生，跨分区的 part 永远不会被合到一起——这就是第 3.4 节「ReplacingMergeTree 只在分区内去重」的根源。
+
+#### 分区能帮你做什么
+
+1. **裁剪（partition pruning）**：`WHERE VisitDate >= '2019-02-01'` 时直接跳过 `201901` 整个目录，连索引都不用读。
+2. **按分区做运维**：删一个月的数据不用 `DELETE`，用 `ALTER TABLE ... DROP PARTITION 201901` 秒级完成。
+3. **分区级合并**：`OPTIMIZE TABLE visits PARTITION 201902` 只整理这一个月。
+4. **分区搬迁/备份**：`ALTER TABLE ... DETACH PARTITION`、`ATTACH PARTITION`、`REPLACE PARTITION` 可在表之间搬数据。
+5. **TTL 按分区生效**：整分区数据都过期时，直接整目录删掉。
+
+#### 分区不能帮你做什么（最容易被误解）
+
+- **不会加速按排序键的查询**。官方原话：分区不像 `ORDER BY` 那样提升查询性能；`CounterID = 34` 这种条件靠的是主键稀疏索引，跟分区无关。
+- **不能替代索引，也不能保证唯一**。分区只是目录划分。
+- **不能跨分区去重、不能跨分区合并**。
+- **不该按客户端 ID / 用户名分区**。那会把数据打散成几千上万个目录；正确做法是把 `ClientID` 放进 `ORDER BY` 的第一列。
+
+#### 几种常见写法（按场景选）
+
+```sql
+-- 1) 不分区：数据量不大、或需要「全局唯一」（配合 ReplacingMergeTree 时尤其合适）
+PARTITION BY tuple()
+
+-- 2) 按月：绝大多数场景的默认答案
+PARTITION BY toYYYYMM(EventDate)      -- 结果 202601
+
+-- 3) 按天：可观测性 / 日志，保留期短、按天删
+PARTITION BY toYYYYMMDD(EventDate)    -- 结果 20260117，注意分区数会×30
+
+-- 4) 按周：周报类业务
+PARTITION BY toMonday(EventDate)      -- 结果 2026-01-12（当周周一）
+
+-- 5) 按业务维度组合：分区数可控时才有意义
+PARTITION BY (toYYYYMM(EventDate), EventType)
+
+-- 6) 哈希取模：为了 GROUP BY 并行（官方示例，需评估）
+PARTITION BY sipHash64(UserID) % 16   -- 16 个分区，分布均匀
+```
+
+#### 三条硬约束
+
+| 约束 | 说明 |
+| --- | --- |
+| 分区数量别超过约 1000 个 | 文件句柄和文件数会拖垮 `SELECT`，官方明确警告「不要用过于细粒度的分区」 |
+| 浮点类型不能直接做分区键 | 需 `SET allow_floating_point_partition_key = 1`，一般不建议 |
+| 单次 INSERT 涉及分区数有上限 | `max_partitions_per_insert_block` 默认 100，一次插入铺开太多分区会直接报错 |
+
+#### 运维命令（都带参数注释）
+
+```sql
+-- 看分区与 part：partition 列是分区名，active=1 表示当前有效
+SELECT partition, name, active, rows
+FROM system.parts
+WHERE table = 'visits' AND active = 1;
+
+-- 强制合并某个分区（重操作，生产慎用）
+OPTIMIZE TABLE visits PARTITION 201902 FINAL;   -- PARTITION 201902 指定只处理这个分区；FINAL 表示合并到最彻底
+
+-- 删除整个分区（比 DELETE 快得多，且不可回滚）
+ALTER TABLE visits DROP PARTITION 201901;
+
+-- 把分区摘下（数据移到 detached 目录，可再 ATTACH 回来）
+ALTER TABLE visits DETACH PARTITION 201901;
+
+-- 把另一个表的分区替换进来（常用于「整月重刷」）
+ALTER TABLE visits REPLACE PARTITION 201901 FROM visits_staging;
+```
+
 ---
 
 ## 三、ReplacingMergeTree：给合并流程加一条「同名只留最新」的规则
@@ -241,7 +362,13 @@ SELECT * FROM demo.rmt;          -- 现在只剩一行了，不写 FINAL 也唯�
 | --- | --- | --- |
 | `ENGINE = MergeTree()` | 基础引擎：列式 + 排序 + 后台合并 | 二 |
 | `ORDER BY (...)` | 排序键，同时是稀疏索引；决定「什么算同一行」 | 二 / 三 |
-| `PARTITION BY toYYYYMM(date)` | 按月分区；合并只在分区内进行 | 二 / 三 |
+| `PARTITION BY toYYYYMM(date)` | 按月分区；合并只在分区内进行 | 二 / 2.6 |
+| `PARTITION BY tuple()` | 不分区，只有一个 `all` 分区 | 2.6 |
+| `SELECT _partition_id` | 查每行落在哪个分区 | 2.6 |
+| `SELECT ... FROM system.parts` | 查分区名、part 名、是否 active | 2.6 |
+| `OPTIMIZE TABLE t PARTITION p` | 只合并指定分区 | 2.6 |
+| `ALTER TABLE t DROP/DETACH PARTITION p` | 整分区删除 / 摘下 | 2.6 |
+| `ALTER TABLE t REPLACE PARTITION p FROM t2` | 用另一表的分区整块替换 | 2.6 |
 | `OPTIMIZE TABLE t FINAL` | 手动触发合并到底 | 二 / 五 |
 | `ENGINE = ReplacingMergeTree(ver)` | 合并时按排序键去重，留 ver 最大 | 三 |
 | `... ReplacingMergeTree(ver, is_deleted)` | 同上，并用 `is_deleted=1` 表示删除行 | 三 |
@@ -256,12 +383,17 @@ SELECT * FROM demo.rmt;          -- 现在只剩一行了，不写 FINAL 也唯�
 | 以为 `PRIMARY KEY` 能保证唯一 | 唯一性由 `ORDER BY` 决定 | 记住：主键只是排序 + 索引 |
 | 写 `ReplacingMergeTree(is_deleted)` 报参数错 | `is_deleted` 必须与 `ver` 搭配 | 写成 `(ver, is_deleted)` |
 | 大量小 part 拖慢查询 | 写入太碎，每次 INSERT 太少 | 批量写，每次几万行起 |
+| 建表报 `PARTITION BY` 相关类型错误 | 分区键用了浮点类型 | 设 `allow_floating_point_partition_key = 1`，或改成整数/日期表达式 |
+| `Too many partitions for single INSERT block` | 一次插入铺开的分区数超过 `max_partitions_per_insert_block`（默认 100） | 降低输入数据的分区跨度，或调大该设置 |
+| 按 `ClientID` 分区后查询变慢、文件巨多 | 分区粒度过细（上千个） | 改为 `ORDER BY ClientID` 打头，分区按月 |
+| 以为分区能加速所有查询 | 分区只做「整块跳过」，不替代索引 | 高频过滤列放进 `ORDER BY` |
 
 ## 动手顺序
 
 1. 建 `demo.mt` 与 `demo.rmt`，各插两条同键数据，对比 `SELECT` 结果。
 2. 对 `demo.rmt` 执行 `SELECT ... FINAL`，再 `OPTIMIZE ... FINAL` 后重查，感受「合并前 / 合并后」的差别。
 3. 把 `demo.rmt` 加上 `PARTITION BY toYYYYMM(...)`，让同键数据跨两个分区，验证「跨分区不去重」。
+4. 建一张按天分区的表，插三天数据，`SELECT partition FROM system.parts` 观察分区名，再 `DROP PARTITION` 删掉其中一天。
 
 ## 来源
 
