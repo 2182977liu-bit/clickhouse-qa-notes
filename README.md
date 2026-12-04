@@ -19,6 +19,7 @@
 | 07 | [分布式 DDL（ON CLUSTER）](https://github.com/2182977liu-bit/clickhouse-qa-notes/blob/main/notes/07-distributed-ddl.md) | 为什么默认只影响单节点、`ON CLUSTER` 的执行前提与顺序保证 |
 | 08 | [数据湖](https://github.com/2182977liu-bit/clickhouse-qa-notes/blob/main/notes/08-datalakes.md) | Iceberg / Delta Lake / Hudi 与 Glue、REST、Unity、OneLake 两条读法 |
 | 09 | [输入输出格式（FORMAT）](https://github.com/2182977liu-bit/clickhouse-qa-notes/blob/main/notes/09-formats.md) | TSV/CSV/JSONEachRow/Native/Parquet 等格式分类与格式相关设置 |
+| 10 | [经典报错：从内核往回追](https://github.com/2182977liu-bit/clickhouse-qa-notes/blob/main/notes/10-classic-errors.md) | 7 个高频报错（252/241/47/43/27/62/202）：报错原文、标准答案、内核逐步追踪、验证命令、预防清单 |
 
 ## 访问说明
 
@@ -33,6 +34,7 @@
 - [07 raw](https://raw.githubusercontent.com/2182977liu-bit/clickhouse-qa-notes/main/notes/07-distributed-ddl.md)
 - [08 raw](https://raw.githubusercontent.com/2182977liu-bit/clickhouse-qa-notes/main/notes/08-datalakes.md)
 - [09 raw](https://raw.githubusercontent.com/2182977liu-bit/clickhouse-qa-notes/main/notes/09-formats.md)
+- [10 raw](https://raw.githubusercontent.com/2182977liu-bit/clickhouse-qa-notes/main/notes/10-classic-errors.md)
 
 ## 写作约定
 
