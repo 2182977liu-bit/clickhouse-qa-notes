@@ -80,6 +80,8 @@ part 多了以后，后台线程会把几个小 part 合成一个大 part ——
 
 `PARTITION BY toYYYYMM(EventDate)` 把数据按月切成不同目录；合并**只在同一个分区内部**发生，不会跨分区。
 
+> MergeTree 的存储与索引机制（part 文件构成、granule/marks 稀疏索引、后台合并选择器、跳数索引、TTL、多卷存储）已在 [12 篇《MergeTree 原理解析》](12-mergetree.md) 整页展开，本篇只保留对比所需的要点。
+
 ### 2.5 MergeTree 最容易被误解的一点
 
 它的「主键」并不是 MySQL 那种唯一约束。
