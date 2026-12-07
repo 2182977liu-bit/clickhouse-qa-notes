@@ -21,7 +21,7 @@
 | 09 | [输入输出格式（FORMAT）](https://github.com/2182977liu-bit/clickhouse-qa-notes/blob/main/notes/09-formats.md) | TSV/CSV/JSONEachRow/Native/Parquet 等格式分类与格式相关设置 |
 | 10 | [经典报错：从内核往回追](https://github.com/2182977liu-bit/clickhouse-qa-notes/blob/main/notes/10-classic-errors.md) | 7 个高频报错（252/241/47/43/27/62/202）：报错原文、标准答案、内核逐步追踪、验证命令、预防清单 |
 | 11 | [源码目录导览](https://github.com/2182977liu-bit/clickhouse-qa-notes/blob/main/notes/11-source-tree.md) | 顶层 12 个目录、`src/` 30 个子目录、`programs/`、文件名规律、三条阅读路线、按问题查目录 |
-| 12 | [MergeTree 原理解析（整页）](https://github.com/2182977liu-bit/clickhouse-qa-notes/blob/main/notes/12-mergetree.md) | part/Wide-Compact、granule 与 marks 稀疏索引、主键与排序键、五级裁剪漏斗、后台合并与选择器、跳数索引、投影、TTL、多卷存储、虚拟列与列统计 |
+| 12 | [MergeTree 原理解析（整页）](https://github.com/2182977liu-bit/clickhouse-qa-notes/blob/main/notes/12-mergetree.md) | 创建方式、存储结构与压缩块、分区规则/分区 ID/目录命名/合并过程、一级索引与索引粒度、索引生成规则、marks 标记、索引查询过程、二级索引类型、后台合并、投影、TTL、多卷、虚拟列与列统计 |
 
 ## 访问说明
 
