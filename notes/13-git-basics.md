@@ -1,0 +1,455 @@
+# 13 · Git 基本操作与多行提交信息（Vim 全流程）
+
+> 工具篇。回答两件事：**一次提交怎么写好几行说明（用 Vim）**，以及**分支、提交、同步这些日常操作怎么做**。
+> 每条命令都带中文注释；示例基于 Git 2.34（`switch` / `restore` 需要 Git ≥ 2.23）。
+
+## 这一页在讲什么
+
+| 主题 | 章节 |
+| --- | --- |
+| 首次配置（身份、编辑器、默认分支） | 一 |
+| 日常五步工作流 | 二 |
+| `git commit` 的各种写法 | 三 |
+| **多行提交信息：Vim 按键级全流程 + 三种免编辑器写法** | 四 |
+| 分支：创建、切换、合并、删除 | 五 |
+| 远程同步：fetch / pull / push | 六 |
+| 撤销与回退（按危险程度分级） | 七 |
+| 临时保存现场 stash | 八 |
+| 查看历史与差异 | 九 |
+| `.gitignore` | 十 |
+
+**一句话结论**：`git commit` **不加 `-m`** 就会打开编辑器（设成 Vim 后按 `i` 输入、`Esc` 再 `:wq` 保存），第一行是标题、空一行后随便写多少行正文；不想开编辑器就用**多个 `-m`** 或 `-F` 读文件。
+
+---
+
+## 一、第一次用先配置
+
+```bash
+git config --global user.name  "qingsong"          # 提交作者名；--global 表示对当前用户的所有仓库生效
+git config --global user.email "you@example.com"   # 提交邮箱；GitHub 用它把提交关联到你的账号
+git config --global core.editor "vim"              # 关键：把 Git 的默认编辑器设为 Vim（不设可能是 nano）
+git config --global init.defaultBranch main        # 新仓库默认分支名设为 main（老版本默认是 master）
+git config --global pull.rebase false              # pull 时用 merge 而非 rebase（新手更安全，行为可预期）
+git config --global core.quotepath false           # 中文文件名不转义成 \344\275\240 这种八进制
+git config --list --show-origin                    # 查看所有生效配置，并显示每项来自哪个文件
+```
+
+| 参数 | 作用 | 备注 |
+| --- | --- | --- |
+| `--global` | 写进 `~/.gitconfig`，对所有仓库生效 | 不加则只写当前仓库的 `.git/config` |
+| `--system` | 全机器生效 | 需要管理员权限，一般不用 |
+| `core.editor` | Git 需要你输入文字时调用哪个编辑器 | 影响 commit、rebase -i、tag 等 |
+| `init.defaultBranch` | `git init` 时的初始分支名 | 只影响新建仓库 |
+
+---
+
+## 二、日常五步工作流
+
+```bash
+git status                       # ① 看当前状态：哪些改了、哪些已暂存、在哪个分支
+git add src/main.cpp             # ② 把指定文件放进「暂存区」（准备提交的清单）
+git add -A                       #    或者：把所有改动（新增/修改/删除）都加入暂存区
+git diff                         # ③ 看「工作区 vs 暂存区」的差异（还没 add 的部分）
+git diff --staged                #    看「暂存区 vs 上次提交」的差异（即将被提交的内容）
+git commit                       # ④ 提交：不带 -m 会打开编辑器写说明（见第四节）
+git push                         # ⑤ 推送到远程当前分支
+```
+
+三个区域的关系，记住这张图就不会乱：
+
+```
+工作区（你编辑的文件）
+   │ git add
+   ▼
+暂存区（index，准备提交的快照）
+   │ git commit
+   ▼
+本地仓库（.git 里的提交历史）
+   │ git push
+   ▼
+远程仓库（GitHub / Gitee）
+```
+
+---
+
+## 三、`git commit` 的各种写法
+
+```bash
+git commit -m "fix: 修正分区裁剪的边界条件"   # 最常用：单行说明，-m = message
+git commit -am "fix: 修正边界条件"            # -a = 自动暂存「已跟踪文件」的修改，跳过 git add
+                                             # 注意：新建的未跟踪文件不会被 -a 带上
+git commit                                   # 不带 -m：打开编辑器写多行说明（本篇重点）
+git commit -v                                # -v = verbose，编辑器里附带本次 diff，边看边写
+git commit --amend                           # 修改「最近一次」提交（说明或内容），会生成新的提交 ID
+git commit --amend --no-edit                 # 只把新暂存的改动并入上次提交，说明保持不变
+git commit --allow-empty -m "chore: 触发 CI"  # 允许空提交（没有文件改动也提交）
+git commit -F msg.txt                        # 从文件读取提交说明（F = file）
+git commit -S -m "feat: 带签名的提交"          # -S = GPG 签名（需先配置签名密钥）
+```
+
+| 参数 | 全称 | 作用 | 能否省略 |
+| --- | --- | --- | --- |
+| `-m` | `--message` | 直接给一行说明 | 省略则打开编辑器 |
+| `-a` | `--all` | 自动暂存已跟踪文件的修改 | 可省；新文件仍需 `git add` |
+| `-v` | `--verbose` | 编辑器中显示 diff | 可省 |
+| `-F` | `--file` | 从文件读说明，`-F -` 表示从标准输入读 | 可省 |
+| `--amend` | — | 改写上一次提交 | 可省；**已推送的提交慎用** |
+| `--no-edit` | — | 配合 `--amend`，保留原说明 | 可省 |
+
+---
+
+## 四、多行提交信息：Vim 全流程
+
+### 4.1 先确认编辑器是 Vim
+
+```bash
+git config --global core.editor "vim"   # 设为 Vim
+git config --global core.editor         # 读回确认，应输出 vim
+echo $GIT_EDITOR $EDITOR                # 这两个环境变量优先级高于 core.editor，非空时会覆盖它
+```
+
+优先级：`GIT_EDITOR` 环境变量 > `core.editor` 配置 > `VISUAL` > `EDITOR` > 编译时默认值（常见是 vi/nano）。**如果发现打开的不是 Vim，先看这两个环境变量。**
+
+### 4.2 完整流程（按键级）
+
+```bash
+git add -A          # 先把改动放进暂存区
+git commit          # 回车后 Git 打开 Vim，编辑 .git/COMMIT_EDITMSG 这个临时文件
+```
+
+打开后你会看到类似内容：
+
+```
+
+# Please enter the commit message for your changes. Lines starting
+# with '#' will be ignored, and an empty message aborts the commit.
+#
+# On branch main
+# Changes to be committed:
+#       modified:   src/main.cpp
+```
+
+按顺序操作：
+
+1. 按 `i` —— 进入**插入模式**（左下角出现 `-- INSERT --`），此时才能打字；
+2. 输入**第一行标题**，例如 `fix: 修正分区裁剪的边界条件`；
+3. 按 **回车**，再按一次回车 —— **留出一个空行**（这是 Git 的约定：标题与正文之间必须空一行）；
+4. 继续输入正文，想写几行写几行，每行按回车换行；
+5. 按 `Esc` —— 退出插入模式，回到**普通模式**；
+6. 输入 `:wq` 再按回车 —— `w` = 写入保存，`q` = 退出；Git 读到内容后完成提交。
+
+正文示例（写完后长这样）：
+
+```
+fix: 修正分区裁剪的边界条件
+
+之前 WHERE 只给日期时没有命中主键前缀，导致读取了整月数据。
+现在把 EventDate 提前到排序键第二位，并补充 EXPLAIN 验证。
+
+影响：查询扫描量下降，无接口变更。
+```
+
+**想放弃这次提交**：按 `Esc`，输入 `:q!` 回车（不保存退出）；或者把内容全删光只留注释行——Git 见到空说明会中止提交，提示 `Aborting commit due to empty commit message.`
+
+### 4.3 Vim 最小按键表（只记这几个就够用）
+
+| 按键 | 模式 | 作用 |
+| --- | --- | --- |
+| `i` | 普通 → 插入 | 在光标前开始输入 |
+| `a` | 普通 → 插入 | 在光标后开始输入 |
+| `o` | 普通 → 插入 | 在当前行下方新建一行并输入 |
+| `Esc` | 插入 → 普通 | 停止输入，准备输命令 |
+| `:wq` + 回车 | 普通 | **保存并退出 → 完成提交** |
+| `:x` + 回车 | 普通 | 同上（等价写法） |
+| `ZZ` | 普通 | 同上（不用输冒号） |
+| `:q!` + 回车 | 普通 | **不保存退出 → 放弃提交** |
+| `dd` | 普通 | 删除当前整行 |
+| `u` | 普通 | 撤销上一步编辑 |
+| `gg` / `G` | 普通 | 跳到文件开头 / 结尾 |
+
+**最常见的卡住场景**：打开后直接打字发现乱跳——因为还在普通模式，先按 `i`。想退出却一直退不出——先按 `Esc` 再输 `:wq`。
+
+### 4.4 提交信息的格式约定
+
+```
+<类型>: <一句话标题，不超过 50 字符>
+                                     ← 必须空一行
+<正文：为什么这么改、怎么改的、有什么影响，每行不超过 72 字符>
+
+<可选脚注：Closes #123 / BREAKING CHANGE: ...>
+```
+
+常用类型：`feat` 新功能、`fix` 修 bug、`docs` 文档、`refactor` 重构、`perf` 性能、`test` 测试、`chore` 杂项。
+
+为什么要空一行：`git log --oneline`、GitHub 提交列表都只取**第一行**当标题；不空行的话正文会被当成标题的一部分。
+
+### 4.5 让每次提交都有模板（可选）
+
+```bash
+# ① 写一个模板文件
+cat > ~/.gitmessage <<'EOF'
+# 标题（50 字符内）：type: subject
+
+# 正文（72 字符换行）：为什么改 / 怎么改 / 影响范围
+
+# 脚注：Closes #issue
+EOF
+
+git config --global commit.template ~/.gitmessage   # ② 指定模板，之后 git commit 会预填这些提示行
+git commit -v                                       # ③ -v 会在模板下方附上本次 diff，边看边写
+```
+
+模板里以 `#` 开头的行会被 Git 忽略，不会进入最终提交信息。
+
+### 4.6 不想开编辑器？三种多行写法
+
+```bash
+# 写法一：多个 -m —— 每个 -m 成为一个段落，Git 自动在它们之间插入空行
+git commit -m "fix: 修正分区裁剪的边界条件" \
+           -m "之前只给日期条件时没命中主键前缀，读了整月数据。" \
+           -m "现在把 EventDate 提到排序键第二位，并补 EXPLAIN 验证。"
+# 结果：第 1 个 -m 是标题，后面每个 -m 各成一段正文
+
+# 写法二：从文件读（说明很长、或要复用时最方便）
+git commit -F .git/COMMIT_MSG_DRAFT.txt    # -F 指定文件；文件内容原样作为提交说明
+
+# 写法三：从标准输入读（脚本里常用）
+git commit -F - <<'EOF'
+fix: 修正分区裁剪的边界条件
+
+之前只给日期条件时没命中主键前缀，读了整月数据。
+现在把 EventDate 提到排序键第二位。
+EOF
+# -F - 表示从 stdin 读；<<'EOF' 是 heredoc，单引号避免变量被展开
+```
+
+补充一种 Bash 写法（`$'...'` 里 `\n` 会被解释成换行）：
+
+```bash
+git commit -m $'fix: 修正边界条件\n\n补充说明第一行\n补充说明第二行'   # 仅 bash/zsh 支持 $'' 语法
+```
+
+### 4.7 写错了怎么改
+
+```bash
+git commit --amend              # 重新打开编辑器改「最近一次」提交说明（也可同时补内容）
+git commit --amend -m "新的说明"  # 直接换成新的单行说明
+git log -1 --pretty=full        # 查看最近一次提交的完整信息，确认改对了
+```
+
+**注意**：`--amend` 会生成**新的提交 ID**。如果这条提交已经推送到远程，再推就需要 `git push --force-with-lease`，且会影响协作者——**只在没推送过时随便用**。
+
+---
+
+## 五、分支操作
+
+```bash
+git branch                        # 列出本地分支，当前分支前面有 *
+git branch -a                     # 列出本地 + 远程所有分支
+git branch feature/login          # 创建分支（只创建，不切过去）
+git switch feature/login          # 切换分支（Git 2.23+ 推荐，语义清晰）
+git switch -c feature/login       # 创建并切换，-c = create
+git switch -                      # 切回上一个分支（类似 cd -）
+git checkout feature/login        # 老写法：切换分支（仍可用）
+git checkout -b feature/login     # 老写法：创建并切换，-b = branch
+git switch -c fix/bug origin/main # 基于远程 main 创建新分支并切换
+
+git merge feature/login           # 把 feature/login 合并到「当前所在分支」
+git merge --no-ff feature/login   # 强制生成一个合并提交，保留分支痕迹
+git merge --abort                 # 合并冲突中途放弃，回到合并前状态
+
+git branch -d feature/login       # 删除已合并的分支（-d 安全删除）
+git branch -D feature/login       # 强制删除未合并的分支（-D 会丢提交，慎用）
+git push origin --delete feature/login   # 删除远程分支
+git branch -m old-name new-name   # 重命名分支（-m = move）
+```
+
+| 命令 | 用途 | 备注 |
+| --- | --- | --- |
+| `switch` | 只负责切分支 | 2.23+ 新增，不会误改文件 |
+| `checkout` | 既切分支又能还原文件 | 语义重载，容易误操作，新手优先用 `switch` / `restore` |
+| `merge` | 合并另一分支到当前分支 | 先切到「接收方」再 merge |
+| `rebase` | 把当前分支的提交挪到另一分支之上 | 历史更线性，但**会改写提交 ID**，公共分支别用 |
+
+**合并冲突处理三步**：
+
+```bash
+git status                     # ① 看哪些文件冲突（both modified）
+# ② 打开文件，手工处理 <<<<<<< ======= >>>>>>> 三段标记，留下正确内容
+git add <冲突文件>              # ③ 标记为已解决
+git commit                     # ④ 完成合并提交（Git 已预填合并说明，:wq 即可）
+```
+
+---
+
+## 六、远程同步
+
+```bash
+git remote -v                          # 查看远程仓库地址（fetch/push 各一行）
+git remote add origin <URL>            # 添加远程仓库，origin 是习惯用的别名
+git remote set-url origin <新URL>       # 修改远程地址（比如换成带 token 的地址）
+
+git fetch origin                       # 只下载远程更新，不动你的工作区（最安全的同步）
+git log HEAD..origin/main --oneline    # 看看远程比本地多了哪些提交
+git merge origin/main                  # 确认后再合并进来（fetch + merge = pull）
+
+git pull                               # 拉取并合并当前分支的远程更新
+git pull --rebase                      # 拉取并把本地提交「垫」到远程之后，历史更线性
+git push                               # 推送当前分支
+git push -u origin main                # 首次推送并建立跟踪关系，-u = --set-upstream
+git push --force-with-lease            # 强推的安全版：远程被别人更新过就拒绝（比 --force 安全）
+git push origin --tags                 # 推送所有标签
+```
+
+| 概念 | 含义 |
+| --- | --- |
+| `origin` | 远程仓库的默认别名，可自定义 |
+| 跟踪关系（upstream） | 本地分支与远程分支的绑定；建立后 `git pull` / `git push` 可省略参数 |
+| `fetch` vs `pull` | fetch 只下载；pull = fetch + merge（或 rebase） |
+| `--force-with-lease` | 强推前检查远程是否被别人改过，避免覆盖同事的提交 |
+
+---
+
+## 七、撤销与回退（按危险程度分级）
+
+```bash
+# ① 安全：只改工作区文件
+git restore src/main.cpp              # 丢弃该文件「未暂存」的修改，回到暂存区版本
+git restore .                         # 丢弃所有未暂存修改（不可恢复，确认后再用）
+
+# ② 安全：只改暂存区，不动文件内容
+git restore --staged src/main.cpp     # 把文件移出暂存区（取消 add），改动仍在工作区
+
+# ③ 中等：移动分支指针
+git reset --soft  HEAD~1              # 撤销最近 1 次提交，改动「留在暂存区」（想重写提交说明时用）
+git reset --mixed HEAD~1              # 撤销提交并取消暂存，改动留在工作区（默认模式）
+git reset --hard  HEAD~1              # 撤销提交并「删除」改动 —— 危险，未提交内容会永久丢失
+
+# ④ 安全：已推送的提交要撤销，用「反向提交」而不是改历史
+git revert <commit-id>                # 生成一个新提交，内容是指定提交的反向操作
+git revert --no-commit <commit-id>    # 只把反向改动放进暂存区，先不提交
+```
+
+| 命令 | 动工作区？ | 动暂存区？ | 动历史？ | 危险度 |
+| --- | --- | --- | --- | --- |
+| `restore <file>` | ✅ | ❌ | ❌ | 中（丢未提交改动） |
+| `restore --staged` | ❌ | ✅ | ❌ | 低 |
+| `reset --soft` | ❌ | ❌ | ✅ | 低 |
+| `reset --mixed` | ❌ | ✅ | ✅ | 中 |
+| `reset --hard` | ✅ | ✅ | ✅ | **高** |
+| `revert` | ✅ | ✅ | 追加新提交 | 低（公共分支首选） |
+
+`HEAD~1` 表示「当前提交的上一个」，`HEAD~3` 就是往前三个；`HEAD` 本身指当前所在提交。
+
+---
+
+## 八、临时保存现场：stash
+
+```bash
+git stash push -m "登录功能写了一半"   # 把工作区+暂存区的改动收起来，工作区变干净
+git stash list                        # 查看所有暂存记录，形如 stash@{0}
+git stash show -p stash@{0}           # 看某条 stash 的具体 diff（-p = patch）
+git stash pop                         # 取出最近一条并「删除」该记录
+git stash apply stash@{1}             # 取出指定一条但「保留」记录（可重复应用）
+git stash drop stash@{0}              # 删除指定记录
+git stash clear                       # 清空所有 stash（不可恢复）
+```
+
+典型场景：功能写到一半要紧急切分支修 bug —— 先 `stash`，切过去修完，切回来 `stash pop`。
+
+---
+
+## 九、查看历史与差异
+
+```bash
+git log --oneline -10                 # 最近 10 条提交，每条一行（只显示标题，这就是为什么要空行分段）
+git log --oneline --graph --all       # 带分支图的历史，看合并关系最直观
+git log -1 --pretty=full              # 最近一条的完整信息（作者、日期、完整说明）
+git log -p src/main.cpp               # 该文件的历次改动（-p 显示每次的 diff）
+git log --author="qingsong" --since="1 week ago"   # 按作者和时间过滤
+git show <commit-id>                  # 看某次提交的完整内容与说明
+git show <commit-id>:src/main.cpp     # 看某次提交时该文件的内容
+git blame src/main.cpp                # 逐行显示「最后是谁、哪次提交」改的
+git diff main feature/login           # 比较两个分支的差异
+git diff --stat                       # 只看每个文件改了多少行，不看具体内容
+```
+
+---
+
+## 十、`.gitignore`
+
+```bash
+cat > .gitignore <<'EOF'
+build/            # 忽略整个 build 目录（结尾斜杠表示目录）
+*.o               # 忽略所有 .o 目标文件
+*.log             # 忽略所有日志
+!important.log    # 例外：不忽略这个文件（! 取反）
+.DS_Store         # macOS 目录元数据
+EOF
+
+git check-ignore -v build/main.o      # 查某个文件被哪条规则忽略了（-v 显示规则来源）
+git rm --cached config.local.yaml     # 已被跟踪的文件：从版本控制移除但保留本地文件
+```
+
+**注意**：`.gitignore` 只对**未跟踪**的文件生效。已经提交过的文件，必须先 `git rm --cached` 才会被忽略。
+
+---
+
+## 全命令速查表
+
+| 场景 | 命令 |
+| --- | --- |
+| 配置身份 | `git config --global user.name/user.email` |
+| 设编辑器为 Vim | `git config --global core.editor "vim"` |
+| 看状态 | `git status` |
+| 暂存 | `git add <file>` / `git add -A` |
+| 看即将提交的内容 | `git diff --staged` |
+| 单行提交 | `git commit -m "type: subject"` |
+| **多行提交（Vim）** | `git commit` → `i` → 标题 → 空行 → 正文 → `Esc` → `:wq` |
+| 多行提交（免编辑器） | `git commit -m "标题" -m "正文段1" -m "正文段2"` |
+| 从文件读说明 | `git commit -F msg.txt` |
+| 改上次说明 | `git commit --amend` |
+| 建并切分支 | `git switch -c feature/x` |
+| 切分支 | `git switch main` |
+| 合并 | `git merge feature/x` |
+| 删分支 | `git branch -d feature/x` |
+| 同步 | `git fetch` → `git merge origin/main`，或 `git pull` |
+| 首次推送 | `git push -u origin main` |
+| 取消暂存 | `git restore --staged <file>` |
+| 撤销提交保留改动 | `git reset --soft HEAD~1` |
+| 撤销已推送的提交 | `git revert <id>` |
+| 临时存现场 | `git stash push -m "..."` / `git stash pop` |
+
+## 易错点 / 报错对照
+
+| 现象 | 原因 | 处理 |
+| --- | --- | --- |
+| `Please tell me who you are` | 没配 user.name / user.email | 配好这两项再提交 |
+| 打开的不是 Vim 而是 nano | `GIT_EDITOR`/`EDITOR` 环境变量覆盖了配置 | `echo $GIT_EDITOR $EDITOR`，清掉或改 `core.editor` |
+| Vim 里打字光标乱跳、字符被吞 | 还在普通模式 | 先按 `i` 进入插入模式 |
+| 退不出 Vim | 在插入模式直接输 `:wq` | 先 `Esc`，再 `:wq` 回车 |
+| `Aborting commit due to empty commit message` | 说明为空或全是 `#` 注释行 | 重新 `git commit` 写上内容 |
+| 正文被当成标题的一部分 | 标题与正文之间没空行 | 第一行后空一行再写正文 |
+| `! [rejected] ... (fetch first)` | 远程有你本地没有的提交 | 先 `git pull`（或 fetch + merge）再 push |
+| `HEAD detached at ...` | 直接 checkout 了某个提交/标签，不在分支上 | `git switch -c 新分支名` 把改动落到分支上 |
+| `refusing to merge unrelated histories` | 两个仓库没有共同祖先（如本地 init 后又关联远程） | 确认内容后 `git pull --allow-unrelated-histories` |
+| `--amend` 后推不上去 | amend 改写了提交 ID，与远程分叉 | 未共享分支用 `git push --force-with-lease`；已共享改用 `revert` |
+| 中文文件名显示成八进制 | `core.quotepath` 默认开启 | `git config --global core.quotepath false` |
+| `.gitignore` 不生效 | 文件已被跟踪 | `git rm --cached <file>` 后再提交 |
+
+## 动手顺序
+
+1. 新建练习仓库：`git init demo && cd demo`，配好 `user.name` / `user.email` / `core.editor`。
+2. 建一个文件、`git add`、然后 **`git commit` 不带 `-m`**，用 `i` → 标题 → 空行 → 两行正文 → `Esc` → `:wq` 走一遍。
+3. `git log -1 --pretty=full` 确认多行说明完整保存；`git log --oneline` 确认只显示标题。
+4. 再用多个 `-m` 提交一次，对比两种方式的结果是否一致。
+5. `git switch -c feature/x` 改点东西提交，`git switch main` 后 `git merge feature/x`，用 `git log --oneline --graph` 看合并痕迹。
+6. 故意制造一次冲突（两个分支改同一行），走一遍「status → 手工改 → add → commit」。
+
+## 来源
+
+- Git 官方文档 `git commit`（`-m` / `-F` / `--amend` / 编辑器选择）：<https://git-scm.com/docs/git-commit>
+- `git config`（`core.editor`、`commit.template`）：<https://git-scm.com/docs/git-config>
+- `git switch` / `git restore`（Git 2.23 引入）：<https://git-scm.com/docs/git-switch>、<https://git-scm.com/docs/git-restore>
+- `git reset` / `git revert`：<https://git-scm.com/docs/git-reset>、<https://git-scm.com/docs/git-revert>
+- 提交信息格式约定（标题 50 / 正文 72、空行分段）：Git 项目 `Documentation/SubmittingPatches` 与 Conventional Commits 规范

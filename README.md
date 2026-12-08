@@ -22,6 +22,7 @@
 | 10 | [经典报错：从内核往回追](https://github.com/2182977liu-bit/clickhouse-qa-notes/blob/main/notes/10-classic-errors.md) | 7 个高频报错（252/241/47/43/27/62/202）：报错原文、标准答案、内核逐步追踪、验证命令、预防清单 |
 | 11 | [源码目录导览](https://github.com/2182977liu-bit/clickhouse-qa-notes/blob/main/notes/11-source-tree.md) | 顶层 12 个目录、`src/` 30 个子目录、`programs/`、文件名规律、三条阅读路线、按问题查目录 |
 | 12 | [MergeTree 原理解析（整页）](https://github.com/2182977liu-bit/clickhouse-qa-notes/blob/main/notes/12-mergetree.md) | 创建方式、存储结构与压缩块、分区规则/分区 ID/目录命名/合并过程、一级索引与索引粒度、索引生成规则、marks 标记、索引查询过程、二级索引类型、后台合并、投影、TTL、多卷、虚拟列与列统计 |
+| 13 | [Git 基本操作与多行提交信息（工具篇）](https://github.com/2182977liu-bit/clickhouse-qa-notes/blob/main/notes/13-git-basics.md) | `git commit` 多行说明的 Vim 按键级流程、免编辑器三种写法、分支/合并/远程同步、撤销分级、stash、报错对照 |
 
 ## 访问说明
 
@@ -39,6 +40,7 @@
 - [10 raw](https://raw.githubusercontent.com/2182977liu-bit/clickhouse-qa-notes/main/notes/10-classic-errors.md)
 - [11 raw](https://raw.githubusercontent.com/2182977liu-bit/clickhouse-qa-notes/main/notes/11-source-tree.md)
 - [12 raw](https://raw.githubusercontent.com/2182977liu-bit/clickhouse-qa-notes/main/notes/12-mergetree.md)
+- [13 raw](https://raw.githubusercontent.com/2182977liu-bit/clickhouse-qa-notes/main/notes/13-git-basics.md)
 
 ## 写作约定
 
