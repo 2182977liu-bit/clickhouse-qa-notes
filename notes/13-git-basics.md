@@ -20,6 +20,7 @@
 | **从指定地址克隆指定仓库**（HTTPS/SSH、指定分支、浅克隆、子模块、私有认证、只取子目录） | 十一 |
 | **怎么分清本地分支与远程分支**（三种引用、`-r`/`-a`/`-vv`、跟踪关系、实时查服务器） | 十二 |
 | **怎么添加云端分支**（push 建立、refspec 改名、基于远程/提交/标签建、孤儿分支、网页端建） | 十三 |
+| **把改好的代码提交到指定仓库的指定分支（带说明）**：完整流程与四种分支/仓库错位场景 | 十四 |
 
 **一句话结论**：`git commit` **不加 `-m`** 就会打开编辑器（设成 Vim 后按 `i` 输入、`Esc` 再 `:wq` 保存），第一行是标题、空一行后随便写多少行正文；不想开编辑器就用**多个 `-m`** 或 `-F` 读文件。
 
@@ -843,6 +844,243 @@ git branch -d feature/login               # 再删本地分支（-d 安全删除
 
 ---
 
+## 十四、把改好的代码提交到指定仓库的指定分支（带说明）
+
+### 14.1 先回答三个问题，流程就确定了
+
+| 问题 | 怎么查 | 影响 |
+| --- | --- | --- |
+| 目标仓库是不是当前的 `origin`？ | `git remote -v` | 不是 → 见 14.5，加远程或直接推 URL |
+| 目标分支存不存在？ | `git branch -a` / `git ls-remote --heads origin` | 不存在 → 见 14.3，先建再 `-u` 推 |
+| 我的改动现在在哪个分支上？ | `git status` 第一行 | 不在目标分支 → 见 14.4，先搬运改动 |
+
+三个都「对得上」时，就是下面的标准流程。
+
+### 14.2 标准流程（目标仓库=origin，目标分支已存在）
+
+```bash
+# ① 确认现状：改了哪些文件、当前在哪个分支
+git status
+
+# ② 确认目标仓库地址没错（fetch/push 两行都看一下）
+git remote -v
+
+# ③ 切到目标分支（已经在这个分支上就跳过这步）
+git switch feature/login
+
+# ④ 先同步远程，避免推送时被拒（二选一）
+git pull --rebase          # 把本地提交垫到远程之后，历史线性（推荐）
+git pull                   # 或者普通合并式拉取
+
+# ⑤ 暂存改动
+git add src/main.cpp src/util.cpp    # 精确添加：只提交这几个文件（推荐，避免误提交）
+git add -A                           # 或全部添加：新增/修改/删除都进暂存区
+
+# ⑥ 复核「即将提交的内容」，这一步能挡住 90% 的误提交
+git diff --staged
+
+# ⑦ 提交并写说明（单行）
+git commit -m "fix: 修正分区裁剪的边界条件"
+
+#    或者写多行说明：不带 -m，进 Vim（i → 标题 → 空行 → 正文 → Esc → :wq，详见第四节）
+git commit
+
+# ⑧ 推送到「指定仓库的指定分支」
+git push origin feature/login
+#        └── 远程别名  └── 分支名；建立过跟踪关系后可简写为 git push
+
+# ⑨ 验证
+git log -1 --pretty=full       # 看提交说明是否完整（标题+正文）
+git status -sb                 # 应显示 ## feature/login...origin/feature/login 且无 ahead
+git ls-remote --heads origin feature/login   # 实时确认云端该分支已指向新提交
+```
+
+**记住顺序**：`status → add → diff --staged → commit → push`。提交（commit）只写进**本地**仓库，推送（push）才上云端——这是两步，不是一步。
+
+### 14.3 目标分支还不存在
+
+```bash
+git switch -c feature/login          # 基于当前 HEAD 建本地分支
+# 想从干净的主干拉分支就先 fetch，再显式指定起点：
+git fetch origin
+git switch -c feature/login origin/main
+
+git add -A
+git commit -m "feat: 新增登录接口"
+git push -u origin feature/login     # -u 首次推送并建立跟踪，输出里会有 [new branch]
+```
+
+详见第十三节。
+
+### 14.4 改动在别的分支上（最常见的错位）
+
+**情况一：还没 commit，只是文件改了**
+
+```bash
+git stash push -m "登录改动"    # 把改动收起来，工作区变干净
+git switch feature/login        # 切到目标分支
+git stash pop                   # 把改动放回来
+git add -A
+git commit -m "feat: 新增登录接口"
+git push origin feature/login
+```
+
+改动不多且无冲突时，也可以直接 `git switch feature/login`——Git 会把未提交的改动一起带过去；带不过去会报错，这时再用 stash。
+
+**情况二：已经 commit 到了错误的分支（比如提在 main 上了）**
+
+```bash
+git log -1 --oneline            # 记下那条提交的 ID，比如 a1b2c3d
+git switch feature/login        # 切到正确的目标分支
+git cherry-pick a1b2c3d         # 把那条提交「摘」过来
+git push origin feature/login
+
+# 善后：把 main 上那条误提交撤掉（确认 main 没有别人的新提交、且该提交未推送过）
+git switch main
+git reset --hard HEAD~1         # ⚠️ 危险操作：会丢弃工作区改动，执行前先 git status 确认干净
+```
+
+如果误提交**已经推到云端 main**，不要用 reset 改历史，改用 `git revert a1b2c3d` 生成一条反向提交再推。
+
+### 14.5 目标是「另一个仓库」，不是当前 origin
+
+```bash
+# 方式一：加一个远程别名（长期往这个仓库推时用）
+git remote add target https://github.com/owner/other-repo.git   # target 是自定义别名
+git push target feature/login:main
+#               └── 本地分支    └── 目标仓库的分支名（可以不同名）
+
+# 方式二：临时推一次，不留远程配置
+git push https://github.com/owner/other-repo.git HEAD:refs/heads/feature/login
+#        └── 直接写仓库地址                        └── HEAD=当前提交，推成目标仓库的该分支
+
+git remote -v                   # 确认远程配置
+git remote remove target        # 用完删掉临时远程
+```
+
+fork 工作流同理：`origin` 指向自己的 fork，`upstream` 指向原仓库；**推到 origin，再在网页上向 upstream 发 PR**。
+
+### 14.6 说明怎么写（三种任选）
+
+```bash
+# ① 单行：够用的日常提交
+git commit -m "fix: 修正登录超时未重试的问题"
+
+# ② 多行免编辑器：每个 -m 是一个段落
+git commit -m "fix: 修正登录超时未重试的问题" \
+           -m "超时后直接抛错，未走重试分支，导致弱网下登录失败率升高。" \
+           -m "改为最多重试 3 次，间隔 200ms；补充单元测试覆盖超时路径。"
+
+# ③ 多行 Vim：git commit 不带 -m，i → 标题 → 空行 → 正文 → Esc → :wq
+git commit
+```
+
+推荐格式：
+
+```
+fix: 一句话标题（50 字符内）
+                                  ← 空一行
+为什么改 / 怎么改的 / 影响范围（每行 72 字符内）
+
+Closes #123
+```
+
+### 14.7 推送被拒怎么办
+
+```bash
+git pull --rebase origin feature/login   # 云端有别人的新提交：先把本地提交垫到后面
+# 若有冲突：手工解决 → git add <文件> → git rebase --continue
+git push origin feature/login            # 再推
+
+git push --force-with-lease              # 仅在「确认要覆盖、且分支只有自己用」时使用
+                                         # 比 --force 安全：远程被别人改过就拒绝
+```
+
+推到受保护分支（如 main）被拒时，正确做法是**推到一个新分支再发 PR**，而不是想办法绕过保护。
+
+### 14.8 新建的文件必须显式 `git add`（最容易漏的一步）
+
+**核心规则**：新建的文件是 **untracked（未跟踪）**，Git 默认不管它；`git commit -am` 的 `-a` **只会自动暂存「已跟踪文件」的修改，绝不会带上新文件**。
+
+```bash
+git status
+# 输出里会分成三段，看清楚新文件在哪一段：
+#   Changes to be committed:      ← 已暂存，会被提交
+#   Changes not staged for commit:← 已跟踪文件改了但没暂存
+#   Untracked files:              ← 新建的文件在这里，不 add 就永远提交不上去
+```
+
+正确做法：
+
+```bash
+git add src/new_module.cpp include/new_module.h   # ① 精确添加新文件（推荐）
+git add -A                                        # ② 或全仓库添加：新增+修改+删除一起进暂存区
+git add .                                         # ③ 添加当前目录及子目录下的所有变更
+
+git status                                        # ④ 复核：新文件应出现在 "Changes to be committed"
+                                                  #    并标记为 new file: xxx
+git diff --staged --stat                          # ⑤ 看清单：新文件会显示为新增行数
+
+git commit -m "feat: 新增 xxx 模块"                # ⑥ 提交
+git push origin feature/login                     # ⑦ 推送
+```
+
+四种写法的区别：
+
+| 命令 | 新文件 | 已跟踪文件的修改 | 删除 | 范围 |
+| --- | --- | --- | --- | --- |
+| `git add <文件>` | ✅ | ✅ | ✅ | 指定路径 |
+| `git add .` | ✅ | ✅ | ✅ | 当前目录及子目录 |
+| `git add -A` | ✅ | ✅ | ✅ | **整个仓库**（不受当前目录影响） |
+| `git add -u` | ❌ | ✅ | ✅ | 只处理已跟踪文件 |
+| `git commit -am` | **❌** | ✅ | ✅ | 只处理已跟踪文件 |
+
+**这就是「我明明 commit 了，云端却没有新文件」的唯一常见原因。**
+
+### 14.9 新文件的三个特殊情况
+
+**① 新文件被 `.gitignore` 挡住了**
+
+```bash
+git status --ignored              # 连被忽略的文件一起列出来，看它是不是在 Ignored files 段
+git check-ignore -v src/new.cpp   # 查是被哪条规则、哪个 .gitignore 文件的第几行忽略的
+git add -f src/new.cpp            # 确认要提交时强制添加（-f = --force）；更好的做法是改 .gitignore
+```
+
+**② 新建的是空目录**
+
+Git **只跟踪文件，不跟踪目录**。空目录无论怎么 `git add` 都提交不上去。惯例是放一个占位文件：
+
+```bash
+touch logs/.gitkeep               # 建一个空占位文件（名字随意，.gitkeep 是约定俗成）
+git add logs/.gitkeep
+git commit -m "chore: 保留 logs 目录"
+```
+
+**③ 误加了不想提交的文件**
+
+```bash
+git restore --staged build/output.o   # 移出暂存区，文件本身还在（Git 2.23+）
+git rm --cached config.local.yaml     # 已跟踪的文件：从版本控制移除但保留本地文件
+```
+
+顺带提醒：新建的大文件（模型、数据集、编译产物）不要提交进 Git，历史里删不干净、仓库会永久变大——用 `.gitignore` 挡掉或走 LFS。
+
+### 14.10 一条龙速记
+
+```bash
+git status && git remote -v          # 看清现状（新文件在 Untracked files 段）
+git switch <目标分支>                 # 站对分支
+git pull --rebase                    # 先同步
+git add -A && git diff --staged      # 暂存并复核（-A 才会带上新建文件，-am 不会）
+git commit                           # 写说明（Vim 多行）
+git push origin <目标分支>            # 上云
+git log -1 --pretty=full             # 验收
+git show --stat HEAD                 # 确认新文件确实在这次提交里（应出现 new file mode）
+```
+
+---
+
 ## 全命令速查表
 
 | 场景 | 命令 |
@@ -863,6 +1101,12 @@ git branch -d feature/login               # 再删本地分支（-d 安全删除
 | 不建本地分支直接造云端分支 | `git push origin HEAD:refs/heads/<新分支>` |
 | 基于远程主干拉分支 | `git fetch` → `git switch -c <名> origin/main` → `git push -u origin <名>` |
 | 删除云端分支 | `git push origin --delete <名>` |
+| **提交到指定仓库指定分支** | `git switch <分支>` → `git pull --rebase` → `git add -A` → `git commit` → `git push origin <分支>` |
+| **提交新建文件** | `git add <新文件>` 或 `git add -A`（`-am` 不会带新文件） |
+| 查新文件为何加不进来 | `git status --ignored` / `git check-ignore -v <文件>` |
+| 推到另一个仓库 | `git remote add target <URL>` → `git push target 本地分支:目标分支` |
+| 改动搬去别的分支（未提交） | `git stash push` → `git switch <分支>` → `git stash pop` |
+| 改动搬去别的分支（已提交） | `git switch <分支>` → `git cherry-pick <提交ID>` |
 | 配置身份 | `git config --global user.name/user.email` |
 | 设编辑器为 Vim | `git config --global core.editor "vim"` |
 | 看状态 | `git status` |
@@ -903,6 +1147,12 @@ git branch -d feature/login               # 再删本地分支（-d 安全删除
 | 同事推的分支我 `git branch -a` 看不到 | 远程跟踪分支是本地缓存，没刷新 | `git fetch origin`；要实时确认用 `git ls-remote --heads origin` |
 | `git branch -vv` 显示 `[origin/x: gone]` | 云端分支已被删除 | `git fetch --prune` 清理引用，再决定是否删本地分支 |
 | 切分支后提交「不见了」 | 切到了 `origin/x`，处于 detached HEAD | `git switch -c 新分支名` 把提交落到分支上 |
+| commit 完了云端却没变化 | commit 只写本地，还没 push | `git push origin <分支>`；`git status -sb` 看是否 ahead |
+| 提交到了错误的分支 | 提交前没切分支 | 未推送用 `cherry-pick` 搬走 + 原分支 `reset`；已推送用 `revert` |
+| `git switch` 报「local changes would be overwritten」 | 未提交改动与目标分支冲突 | `git stash push` → 切分支 → `git stash pop` |
+| **提交后云端没有新建的文件** | 新文件是 untracked，`-am` 不会带上 | `git add <新文件>` 或 `git add -A` 后重新提交 |
+| 新文件 `git add` 了却没进暂存区 | 被 `.gitignore` 忽略 | `git check-ignore -v <文件>` 定位规则；改规则或 `git add -f` |
+| 新建的空目录推不上去 | Git 只跟踪文件不跟踪目录 | 目录里放一个 `.gitkeep` 占位文件 |
 
 ## 动手顺序
 
@@ -915,6 +1165,7 @@ git branch -d feature/login               # 再删本地分支（-d 安全删除
 7. 换个目录练克隆：`git clone --depth 1 -b main <你的仓库地址> demo-clone`，再用 `git remote -v` / `git branch -a` / `git log -1` 三条验证。
 8. 在克隆出来的仓库里依次跑 `git branch`、`git branch -r`、`git branch -a`、`git branch -vv`，对照前缀和方括号，认清哪些是本地、哪些是远程缓存。
 9. 练一次新增云端分支：`git switch -c test-branch` → `git push -u origin test-branch`，看输出里的 `[new branch]`，再用 `git ls-remote --heads origin` 确认，最后 `git push origin --delete test-branch` 删掉。
+10. 专门验一次新文件：新建一个文件后先试 `git commit -am "test"`（会发现它没被提交），再 `git add <新文件>` 重新提交，用 `git show --stat HEAD` 对比两次结果。
 
 ## 来源
 
