@@ -17,6 +17,7 @@
 | 临时保存现场 stash | 八 |
 | 查看历史与差异 | 九 |
 | `.gitignore` | 十 |
+| **从指定地址克隆指定仓库**（HTTPS/SSH、指定分支、浅克隆、子模块、私有认证、只取子目录） | 十一 |
 
 **一句话结论**：`git commit` **不加 `-m`** 就会打开编辑器（设成 Vim 后按 `i` 输入、`Esc` 再 `:wq` 保存），第一行是标题、空一行后随便写多少行正文；不想开编辑器就用**多个 `-m`** 或 `-F` 读文件。
 
@@ -395,10 +396,182 @@ git rm --cached config.local.yaml     # 已被跟踪的文件：从版本控制�
 
 ---
 
+## 十一、从指定地址克隆指定仓库
+
+### 11.1 最基本的一条
+
+```bash
+git clone https://github.com/2182977liu-bit/clickhouse-qa-notes.git
+#         └── 仓库地址（必填）
+# 结果：在当前目录下创建 clickhouse-qa-notes/，自动把远程命名为 origin，并检出默认分支
+
+git clone https://github.com/2182977liu-bit/clickhouse-qa-notes.git my-notes
+#                                                                 └── 可选：指定本地目录名
+# 不写目录名时，用仓库名（去掉 .git）作为目录名
+```
+
+命令形态：`git clone [选项] <仓库地址> [本地目录]`。**地址必填，目录可选，选项都放地址前面。**
+
+### 11.2 四种地址形式，选哪种
+
+| 形式 | 示例 | 认证方式 | 适用 |
+| --- | --- | --- | --- |
+| HTTPS | `https://github.com/owner/repo.git` | 用户名 + **PAT**（GitHub 已不支持账号密码） | 最通用，公司网络友好 |
+| SSH | `git@github.com:owner/repo.git` | 本机 SSH 私钥 | 配好密钥后免密，推拉都方便 |
+| Git 协议 | `git://host/repo.git` | 无认证、只读 | 已基本弃用，多数平台已关闭 |
+| 本地路径 | `/srv/repos/repo.git` 或 `file:///srv/repos/repo.git` | 文件系统权限 | 从本机/挂载盘的另一份仓库克隆 |
+
+```bash
+git clone git@github.com:2182977liu-bit/clickhouse-qa-notes.git   # SSH：注意是冒号分隔，不是斜杠
+git clone /home/user/repos/demo.git demo-copy                   # 本地路径克隆（默认用硬链接，很快）
+git clone --no-hardlinks /home/user/repos/demo.git demo-copy    # 不用硬链接，完整复制对象（更安全）
+```
+
+### 11.3 指定分支 / 标签
+
+```bash
+git clone -b develop https://github.com/owner/repo.git      # -b = --branch，克隆后直接检出 develop 分支
+git clone -b v1.2.0  https://github.com/owner/repo.git      # 也能填标签，结果是 detached HEAD（游离状态）
+git clone -b main --single-branch https://github.com/owner/repo.git
+#                 └── 只拉这一个分支的历史，其它分支不下载，省时间省空间
+```
+
+标签克隆后想继续开发，先落到分支上：
+
+```bash
+git switch -c fix-from-v1.2.0    # 基于当前检出的标签创建分支，避免 detached HEAD 丢提交
+```
+
+### 11.4 仓库太大：浅克隆与部分克隆
+
+```bash
+git clone --depth 1 https://github.com/owner/repo.git
+#         └── 只要最近 1 次提交的历史（浅克隆）。代码全有，历史几乎没有，最快
+
+git clone --depth 1 --single-branch -b main https://github.com/owner/repo.git
+#         浅克隆 + 单分支 + 指定分支：CI 里最常用的组合
+
+git clone --filter=blob:none https://github.com/owner/repo.git
+#         └── 部分克隆：先不下载文件内容（blob），用到哪个文件再按需拉取，保留完整提交历史
+
+git clone --filter=tree:0 https://github.com/owner/repo.git
+#         └── 更激进：连目录树也按需拉取（适合超大仓库）
+```
+
+浅克隆后续想补历史：
+
+```bash
+git fetch --deepen=50      # 再往前补 50 个提交
+git fetch --unshallow      # 一次性补全所有历史，转成完整仓库
+```
+
+| 方式 | 历史 | 文件内容 | 适合 |
+| --- | --- | --- | --- |
+| 普通克隆 | 完整 | 全量 | 日常开发 |
+| `--depth 1` | 只有最近 1 条 | 全量 | CI、只看最新代码 |
+| `--filter=blob:none` | 完整 | 按需拉 | 大仓库、要看历史但磁盘紧张 |
+| `--sparse` + sparse-checkout | 完整 | 只检出指定目录 | 单体仓库只关心一个子目录 |
+
+### 11.5 带子模块的仓库
+
+```bash
+git clone --recurse-submodules https://github.com/ClickHouse/ClickHouse.git
+#         └── 克隆主仓库的同时，把 .gitmodules 里声明的子模块也一并拉下来
+#         等价老写法：--recursive
+
+git clone --recurse-submodules -j8 https://github.com/ClickHouse/ClickHouse.git
+#                              └── -j8：8 个子模块并行拉取，快很多
+```
+
+**已经克隆完才想起子模块**（目录是空的）：
+
+```bash
+git submodule update --init --recursive    # 初始化并拉取所有层级的子模块
+```
+
+### 11.6 私有仓库怎么认证
+
+**方式一：SSH 密钥（推荐，配一次长期免密）**
+
+```bash
+ssh-keygen -t ed25519 -C "you@example.com"   # 生成密钥对：-t 算法，-C 注释（一般填邮箱）
+cat ~/.ssh/id_ed25519.pub                    # 打印公钥，把这段内容贴到 GitHub → Settings → SSH keys
+ssh -T git@github.com                        # 测试连通，成功会显示 Hi <用户名>!
+git clone git@github.com:owner/private-repo.git   # 之后克隆/推送都免密
+```
+
+**方式二：HTTPS + 个人访问令牌（PAT）**
+
+```bash
+git clone https://github.com/owner/private-repo.git
+# 提示 Username 填 GitHub 用户名；Password 处「粘贴 PAT」，不是账号密码
+
+git config --global credential.helper store        # 记住凭据（明文存 ~/.git-credentials，仅自用机器）
+git config --global credential.helper 'cache --timeout=3600'   # 只在内存缓存 1 小时，更安全
+```
+
+**把令牌写进 URL（不推荐，仅临时脚本用）**
+
+```bash
+git clone https://<TOKEN>@github.com/owner/private-repo.git
+# 令牌会明文留在 .git/config 和 shell 历史里；用完记得 git remote set-url origin 换回不带令牌的地址
+```
+
+### 11.7 只克隆仓库里的某个子目录
+
+```bash
+git clone --filter=blob:none --sparse https://github.com/owner/repo.git
+#         └── 先不下载文件内容      └── 初始只检出根目录下的文件
+cd repo
+git sparse-checkout set docs/notes    # 只检出这两个目录，其它目录不出现在工作区
+git sparse-checkout list              # 查看当前检出范围
+git sparse-checkout disable           # 恢复成完整检出
+```
+
+### 11.8 其它常用变体
+
+```bash
+git clone -o upstream https://github.com/owner/repo.git   # -o：把远程别名改成 upstream（默认叫 origin）
+git clone --no-tags https://github.com/owner/repo.git     # 不拉标签，仓库标签极多时能省不少
+git clone --bare https://github.com/owner/repo.git        # 裸仓库：只有 .git 内容，没有工作区（做服务端）
+git clone --mirror https://github.com/owner/repo.git      # 镜像：裸仓库 + 完整引用映射（做备份/迁移）
+git clone -c core.quotepath=false https://github.com/owner/repo.git   # -c：克隆时顺手写一条仓库级配置
+```
+
+克隆完的三条验证：
+
+```bash
+cd clickhouse-qa-notes
+git remote -v          # 确认远程地址对不对（fetch/push 各一行）
+git branch -a          # 看本地与远程分支，确认检出的分支是想要的那个
+git log -1 --oneline   # 看最新一条提交，确认内容拉全了
+```
+
+### 11.9 克隆相关报错
+
+| 报错 | 原因 | 处理 |
+| --- | --- | --- |
+| `Repository not found` | 地址拼错、仓库是私有的、或没有访问权限 | 核对 owner/repo 拼写；私有库先配 SSH 或 PAT |
+| `Permission denied (publickey)` | SSH 公钥没加到平台，或用错了密钥 | `ssh -T git@github.com` 测试；确认公钥已上传 |
+| `Support for password authentication was removed` | HTTPS 还在用账号密码 | Password 处改填 PAT |
+| `SSL certificate problem` | 企业代理替换了证书 | 配置企业根证书；临时排查可用 `-c http.sslVerify=false`（**不要长期关闭**） |
+| `RPC failed; curl 56 / early EOF` | 网络中断、仓库过大 | 改浅克隆 `--depth 1`，或 `git config --global http.postBuffer 524288000` |
+| `destination path 'xxx' already exists and is not an empty directory` | 目标目录已存在且非空 | 换个目录名，或先清空该目录 |
+| `warning: remote HEAD refers to nonexistent ref` | 远程默认分支被删/改名 | `git branch -a` 看有哪些分支，再 `git switch <分支>` |
+| 克隆下来子模块目录是空的 | 没带 `--recurse-submodules` | `git submodule update --init --recursive` |
+| 克隆很慢 | 跨境网络 | 用浅克隆 / `--filter=blob:none`；或配置代理 `git config --global http.proxy http://127.0.0.1:端口` |
+
+---
+
 ## 全命令速查表
 
 | 场景 | 命令 |
 | --- | --- |
+| **克隆仓库** | `git clone <地址> [目录名]` |
+| 克隆指定分支 | `git clone -b <分支> <地址>` |
+| 大仓库快速克隆 | `git clone --depth 1 --single-branch -b main <地址>` |
+| 带子模块克隆 | `git clone --recurse-submodules -j8 <地址>` |
+| 只要某个子目录 | `git clone --filter=blob:none --sparse <地址>` + `git sparse-checkout set <目录>` |
 | 配置身份 | `git config --global user.name/user.email` |
 | 设编辑器为 Vim | `git config --global core.editor "vim"` |
 | 看状态 | `git status` |
@@ -445,9 +618,12 @@ git rm --cached config.local.yaml     # 已被跟踪的文件：从版本控制�
 4. 再用多个 `-m` 提交一次，对比两种方式的结果是否一致。
 5. `git switch -c feature/x` 改点东西提交，`git switch main` 后 `git merge feature/x`，用 `git log --oneline --graph` 看合并痕迹。
 6. 故意制造一次冲突（两个分支改同一行），走一遍「status → 手工改 → add → commit」。
+7. 换个目录练克隆：`git clone --depth 1 -b main <你的仓库地址> demo-clone`，再用 `git remote -v` / `git branch -a` / `git log -1` 三条验证。
 
 ## 来源
 
+- Git 官方文档 `git clone`（`-b` / `--depth` / `--filter` / `--sparse` / `--recurse-submodules`）：<https://git-scm.com/docs/git-clone>
+- `git sparse-checkout`：<https://git-scm.com/docs/git-sparse-checkout>
 - Git 官方文档 `git commit`（`-m` / `-F` / `--amend` / 编辑器选择）：<https://git-scm.com/docs/git-commit>
 - `git config`（`core.editor`、`commit.template`）：<https://git-scm.com/docs/git-config>
 - `git switch` / `git restore`（Git 2.23 引入）：<https://git-scm.com/docs/git-switch>、<https://git-scm.com/docs/git-restore>
