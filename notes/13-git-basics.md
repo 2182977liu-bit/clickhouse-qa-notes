@@ -18,6 +18,7 @@
 | 查看历史与差异 | 九 |
 | `.gitignore` | 十 |
 | **从指定地址克隆指定仓库**（HTTPS/SSH、指定分支、浅克隆、子模块、私有认证、只取子目录） | 十一 |
+| **怎么分清本地分支与远程分支**（三种引用、`-r`/`-a`/`-vv`、跟踪关系、实时查服务器） | 十二 |
 
 **一句话结论**：`git commit` **不加 `-m`** 就会打开编辑器（设成 Vim 后按 `i` 输入、`Esc` 再 `:wq` 保存），第一行是标题、空一行后随便写多少行正文；不想开编辑器就用**多个 `-m`** 或 `-F` 读文件。
 
@@ -563,6 +564,149 @@ git log -1 --oneline   # 看最新一条提交，确认内容拉全了
 
 ---
 
+## 十二、怎么分清本地分支与远程分支
+
+### 12.1 先分清三种东西（很多困惑来自把它们混成一个）
+
+| 名称 | 引用路径 | 存在于哪 | 能不能直接提交 | 怎么更新 |
+| --- | --- | --- | --- | --- |
+| **本地分支** | `refs/heads/main` | 你的 `.git` 里 | ✅ 能，`git commit` 就往上加 | 你自己提交 |
+| **远程跟踪分支** | `refs/remotes/origin/main` | **也在你本地**，是远程的只读快照 | ❌ 不能（切过去会 detached HEAD） | `git fetch` / `git pull` 时才刷新 |
+| **远程仓库上的分支** | 服务器上的 `refs/heads/main` | GitHub/Gitee 服务器 | ❌ 只能通过 `git push` 间接更新 | 别人 push |
+
+**最容易误解的一点**：`git branch -a` 里看到的 `remotes/origin/xxx` **不是云端的实时状态**，而是「上次 fetch 时云端长什么样」的本地缓存。别人刚推的新分支，你不 fetch 是看不到的。
+
+### 12.2 一眼分辨：看前缀和星号
+
+```bash
+git branch          # 只列「本地分支」；当前分支前面有 *
+git branch -r       # -r = --remotes，只列「远程跟踪分支」，名字形如 origin/main
+git branch -a       # -a = --all，两者都列；远程的带 remotes/ 前缀
+```
+
+在本仓库的真实输出：
+
+```
+$ git branch
+* main                      ← 星号 = 当前所在分支；没有 remotes/ 前缀 = 本地分支
+
+$ git branch -r
+  origin/main               ← 带 origin/ = 远程跟踪分支
+
+$ git branch -a
+* main
+  remotes/origin/main       ← 带 remotes/ 前缀 = 远程侧
+```
+
+判断口诀：**名字里有 `remotes/` 或 `origin/` 的就是远程侧，光秃秃一个名字的就是本地分支。**
+
+补充两个符号：`*` 表示当前分支；`+` 表示该分支正在**另一个 worktree** 里被检出。
+
+### 12.3 看「本地分支有没有对应的云端分支」：`-vv`
+
+```bash
+git branch -vv      # -vv = 非常详细，显示每条本地分支的「跟踪关系」和最新提交
+```
+
+真实输出：
+
+```
+* main 0fdc947 [origin/main] docs(13): 补齐「从指定地址克隆指定仓库」整节
+                └── 方括号里就是它跟踪的远程分支
+```
+
+三种情况：
+
+| 输出样子 | 含义 |
+| --- | --- |
+| `[origin/main]` | 有对应云端分支，且已同步 |
+| `[origin/main: ahead 2, behind 1]` | 本地比远程多 2 个提交、少 1 个提交（该 push 也该 pull） |
+| `[origin/feat: gone]` | 跟踪的远程分支**已被删除**，本地还留着 |
+| **没有方括号** | 纯本地分支，从没推送过 / 没设跟踪关系 |
+
+### 12.4 当前分支与同步状态
+
+```bash
+git status                       # 第一行 On branch main 就是当前本地分支
+                                 # 第二行 Your branch is up to date with 'origin/main' 说明跟踪关系
+git status -sb                   # 精简版：## main...origin/main（三个点后面是远程分支）
+git rev-parse --abbrev-ref HEAD  # 只输出当前分支名，适合写脚本；detached 时输出 HEAD
+git branch --show-current        # 同上，更直观（Git 2.22+）；detached 时输出空
+```
+
+`git status -sb` 的输出解读：
+
+```
+## main...origin/main            ← 本地 main 跟踪 origin/main，已同步
+## main...origin/main [ahead 1]  ← 本地领先 1 个提交，需要 push
+## feature                       ← 只有本地名、没有 ... 部分 = 没有云端对应分支
+## HEAD (no branch)              ← 处于 detached HEAD，不在任何分支上
+```
+
+### 12.5 精确列出：用引用路径判断
+
+```bash
+git for-each-ref --format='%(refname:short) | %(objectname:short) | upstream=%(upstream:short)' refs/heads refs/remotes
+# refs/heads  = 本地分支集合
+# refs/remotes = 远程跟踪分支集合
+# %(upstream:short) 显示跟踪目标，空 = 没有跟踪关系
+```
+
+真实输出：
+
+```
+main        | 0fdc947 | upstream=origin/main     ← 本地分支，跟踪 origin/main
+origin/main | 0fdc947 | upstream=                ← 远程跟踪分支，它自己不跟踪谁
+```
+
+也可以直接看文件：`.git/refs/heads/` 下是本地分支，`.git/refs/remotes/origin/` 下是远程跟踪分支（ packed 后在 `.git/packed-refs` 里）。
+
+### 12.6 想知道「云端此刻真的有哪些分支」
+
+```bash
+git ls-remote --heads origin        # 直接问服务器，不依赖本地缓存；输出 <提交ID> refs/heads/<分支名>
+git ls-remote --heads origin feature/login   # 查某个分支在云端是否存在：有输出=存在，无输出=不存在
+git remote show origin              # 汇总：远程分支、本地分支、跟踪配置、是否过期（需要联网）
+```
+
+真实输出：
+
+```
+$ git ls-remote --heads origin
+0fdc947c2c61683a0cba909440e033811ea0c26b	refs/heads/main
+```
+
+**`git branch -r` 与 `git ls-remote` 的区别**：前者读本地缓存（快、可能过期），后者实时联网（准、慢）。排查「同事说推了但我看不到」时用后者。
+
+### 12.7 三种常见场景怎么处理
+
+```bash
+# 场景一：远程有 feature，本地没有 —— 拉下来并自动建立跟踪
+git fetch origin                 # 先刷新远程跟踪分支
+git switch feature               # 本地不存在但远程唯一匹配时，Git 自动创建并跟踪 origin/feature
+git switch -c feature origin/feature   # 显式写法：基于远程分支创建本地分支并跟踪
+
+# 场景二：本地有 feature，云端没有 —— 首次推送并建立跟踪
+git push -u origin feature       # -u = --set-upstream，推送同时绑定跟踪关系
+
+# 场景三：云端分支已删，本地 git branch -a 还显示 —— 清理过期引用
+git fetch --prune                # 拉取时顺手删掉已在远程消失的跟踪分支
+git remote prune origin          # 只清理，不拉取
+git branch -d feature            # 本地那条也删掉（确认已合并）
+```
+
+### 12.8 直接切到远程分支会怎样
+
+```bash
+git switch origin/main     # ❌ 错误用法：远程跟踪分支是只读的，会进入 detached HEAD
+git switch main            # ✅ 正确：切到本地分支
+git switch -c tmp origin/main   # ✅ 想基于远程状态做实验：新建一个本地分支
+```
+
+`git branch` 此时会显示 `* (HEAD detached at origin/main)`——**看到 `detached` 就说明你不在任何本地分支上**，此时的提交不属于任何分支，切走后容易丢，赶紧 `git switch -c 新分支名` 落到分支上。
+
+---
+
 ## 全命令速查表
 
 | 场景 | 命令 |
@@ -572,6 +716,12 @@ git log -1 --oneline   # 看最新一条提交，确认内容拉全了
 | 大仓库快速克隆 | `git clone --depth 1 --single-branch -b main <地址>` |
 | 带子模块克隆 | `git clone --recurse-submodules -j8 <地址>` |
 | 只要某个子目录 | `git clone --filter=blob:none --sparse <地址>` + `git sparse-checkout set <目录>` |
+| **看本地分支** | `git branch`（`*` = 当前） |
+| **看远程分支** | `git branch -r`（带 `origin/` 前缀） |
+| 看全部 | `git branch -a`（带 `remotes/` 的是远程侧） |
+| 看跟踪关系与领先落后 | `git branch -vv` |
+| 实时查云端分支 | `git ls-remote --heads origin` |
+| 清理已删的远程引用 | `git fetch --prune` |
 | 配置身份 | `git config --global user.name/user.email` |
 | 设编辑器为 Vim | `git config --global core.editor "vim"` |
 | 看状态 | `git status` |
@@ -609,6 +759,9 @@ git log -1 --oneline   # 看最新一条提交，确认内容拉全了
 | `--amend` 后推不上去 | amend 改写了提交 ID，与远程分叉 | 未共享分支用 `git push --force-with-lease`；已共享改用 `revert` |
 | 中文文件名显示成八进制 | `core.quotepath` 默认开启 | `git config --global core.quotepath false` |
 | `.gitignore` 不生效 | 文件已被跟踪 | `git rm --cached <file>` 后再提交 |
+| 同事推的分支我 `git branch -a` 看不到 | 远程跟踪分支是本地缓存，没刷新 | `git fetch origin`；要实时确认用 `git ls-remote --heads origin` |
+| `git branch -vv` 显示 `[origin/x: gone]` | 云端分支已被删除 | `git fetch --prune` 清理引用，再决定是否删本地分支 |
+| 切分支后提交「不见了」 | 切到了 `origin/x`，处于 detached HEAD | `git switch -c 新分支名` 把提交落到分支上 |
 
 ## 动手顺序
 
@@ -619,11 +772,14 @@ git log -1 --oneline   # 看最新一条提交，确认内容拉全了
 5. `git switch -c feature/x` 改点东西提交，`git switch main` 后 `git merge feature/x`，用 `git log --oneline --graph` 看合并痕迹。
 6. 故意制造一次冲突（两个分支改同一行），走一遍「status → 手工改 → add → commit」。
 7. 换个目录练克隆：`git clone --depth 1 -b main <你的仓库地址> demo-clone`，再用 `git remote -v` / `git branch -a` / `git log -1` 三条验证。
+8. 在克隆出来的仓库里依次跑 `git branch`、`git branch -r`、`git branch -a`、`git branch -vv`，对照前缀和方括号，认清哪些是本地、哪些是远程缓存。
 
 ## 来源
 
 - Git 官方文档 `git clone`（`-b` / `--depth` / `--filter` / `--sparse` / `--recurse-submodules`）：<https://git-scm.com/docs/git-clone>
 - `git sparse-checkout`：<https://git-scm.com/docs/git-sparse-checkout>
+- `git branch`（`-r` / `-a` / `-vv` / `--show-current`）：<https://git-scm.com/docs/git-branch>
+- `git ls-remote`（实时查询远程引用）：<https://git-scm.com/docs/git-ls-remote>
 - Git 官方文档 `git commit`（`-m` / `-F` / `--amend` / 编辑器选择）：<https://git-scm.com/docs/git-commit>
 - `git config`（`core.editor`、`commit.template`）：<https://git-scm.com/docs/git-config>
 - `git switch` / `git restore`（Git 2.23 引入）：<https://git-scm.com/docs/git-switch>、<https://git-scm.com/docs/git-restore>
