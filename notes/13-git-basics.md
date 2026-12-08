@@ -19,6 +19,7 @@
 | `.gitignore` | 十 |
 | **从指定地址克隆指定仓库**（HTTPS/SSH、指定分支、浅克隆、子模块、私有认证、只取子目录） | 十一 |
 | **怎么分清本地分支与远程分支**（三种引用、`-r`/`-a`/`-vv`、跟踪关系、实时查服务器） | 十二 |
+| **怎么添加云端分支**（push 建立、refspec 改名、基于远程/提交/标签建、孤儿分支、网页端建） | 十三 |
 
 **一句话结论**：`git commit` **不加 `-m`** 就会打开编辑器（设成 Vim 后按 `i` 输入、`Esc` 再 `:wq` 保存），第一行是标题、空一行后随便写多少行正文；不想开编辑器就用**多个 `-m`** 或 `-F` 读文件。
 
@@ -707,6 +708,141 @@ git switch -c tmp origin/main   # ✅ 想基于远程状态做实验：新建一
 
 ---
 
+## 十三、怎么添加云端分支
+
+### 13.1 核心观念：云端分支是「推」出来的，不是「建」出来的
+
+Git 没有 `git branch --remote` 这种命令。**在云端新增一个分支，唯一常规做法是：本地先有分支（或提交），再 `git push` 上去。** push 的那一刻，云端才出现这个分支。
+
+```
+本地 git switch -c feature   →   本地 refs/heads/feature 有了
+        │
+        │ git push -u origin feature
+        ▼
+云端 refs/heads/feature 出现  +  本地 refs/remotes/origin/feature 出现  +  跟踪关系建立
+```
+
+### 13.2 标准三步（最常用）
+
+```bash
+git switch -c feature/login          # ① 本地创建并切换到新分支（-c = create）
+                                     #    此时云端还没有它，git branch -r 看不到
+git push -u origin feature/login     # ② 推送并建立跟踪关系
+                                     #    -u = --set-upstream；origin 是远程别名；最后是分支名
+git branch -vv                       # ③ 验证：应显示 [origin/feature/login]
+```
+
+第 ② 步执行后，Git 会输出类似 `* [new branch] feature/login -> feature/login`——**`[new branch]` 就是「云端新增成功」的标志**。
+
+之后再推只需 `git push`（因为 `-u` 已经绑定了跟踪关系）。
+
+### 13.3 已有本地分支，只是没推过
+
+```bash
+git branch                           # 确认本地分支名，比如 feature/login
+git push -u origin feature/login     # 直接推，云端即刻新增
+```
+
+省事写法（Git 2.37+）：
+
+```bash
+git config --global push.autoSetupRemote true   # 开启后，首次 git push 会自动建云端分支并设跟踪
+git push                                        # 不用再写 -u origin <分支名>
+```
+
+### 13.4 云端想用不同的名字：refspec `本地:远程`
+
+```bash
+git push -u origin feature/login:feat/login-v2
+#                  └── 本地分支名  └── 云端要创建的分支名（两者可以不同）
+```
+
+`冒号前 = 源（本地），冒号后 = 目标（云端）`。这是 push 的通用语法，下面几种玩法都基于它。
+
+### 13.5 不建本地分支，直接凭空造一个云端分支
+
+```bash
+git push origin main:refs/heads/release-1.0
+#               └── 把本地 main 的内容，推成云端一个叫 release-1.0 的新分支
+#               refs/heads/ 前缀写全，明确表示「创建分支」而不是标签
+
+git push origin HEAD:refs/heads/backup-today
+#               └── HEAD = 当前所在提交，用它建一个云端备份分支（本地不必新建分支）
+
+git push origin 0fdc947:refs/heads/hotfix-base
+#               └── 用「某个具体提交 ID」建云端分支，常用于从历史某点拉修复分支
+
+git push origin refs/tags/v1.0.0:refs/heads/release-1.0
+#               └── 用「标签」建云端分支
+```
+
+这类推送**不会**自动建立本地跟踪关系，本地也不会多出分支；需要的话再：
+
+```bash
+git fetch origin                     # 刷新远程跟踪分支
+git switch release-1.0               # 本地不存在但远程唯一匹配 → 自动创建并跟踪
+```
+
+### 13.6 基于云端最新状态建分支（推荐先 fetch）
+
+```bash
+git fetch origin                          # 先把远程状态拉到本地缓存
+git switch -c hotfix origin/main          # 基于「远程 main」创建本地分支，避免带上本地未推的提交
+git push -u origin hotfix                 # 推上去，云端新增 hotfix
+```
+
+对比：`git switch -c hotfix`（不写起点）是基于**当前本地 HEAD**，可能包含你本地还没推的提交——想要「干净的从主干拉分支」，就显式写 `origin/main`。
+
+### 13.7 建一个与现有历史无关的云端分支（孤儿分支）
+
+```bash
+git switch --orphan gh-pages     # --orphan：新建「无父提交」的分支，工作区文件保留但历史清空
+git rm -rf .                     # 清掉暂存区里的旧文件（按需，小心执行）
+# ... 放入新内容 ...
+git add -A
+git commit -m "chore: 初始化文档站点分支"
+git push -u origin gh-pages      # 云端出现一个独立历史的分支
+```
+
+典型用途：`gh-pages` 文档站点、完全独立的资料分支。
+
+### 13.8 在网页端建，再拉到本地
+
+GitHub / Gitee 网页上：仓库首页左上角分支下拉框 → 输入新分支名 → 点 “Create branch: xxx from main”。
+
+然后本地：
+
+```bash
+git fetch origin                 # 不 fetch 的话本地看不到网页上新建的分支
+git switch feature-from-web      # 自动创建本地分支并跟踪
+```
+
+### 13.9 验证与善后
+
+```bash
+git ls-remote --heads origin              # 实时问服务器：新分支到底有没有
+git branch -vv                            # 本地跟踪关系是否建立
+git branch -r                             # 本地缓存里的远程分支（fetch 后才有）
+
+git push origin --delete feature/login    # 删除云端分支（等价写法：git push origin :feature/login）
+git branch -d feature/login               # 再删本地分支（-d 安全删除，未合并会拒绝）
+```
+
+### 13.10 添加云端分支的报错对照
+
+| 报错 | 原因 | 处理 |
+| --- | --- | --- |
+| `src refspec feature does not match any` | 本地根本没有这个分支（名字拼错），或仓库还没有任何提交 | `git branch` 核对名字；新仓库先 `git commit` 一次 |
+| `The current branch has no upstream branch` | 首次推送没指定远程与分支 | `git push -u origin <分支名>` |
+| `! [rejected] ... (fetch first / non-fast-forward)` | 云端已存在同名分支且历史分叉 | 先 `git pull` 合并；确认可覆盖时用 `--force-with-lease` |
+| `protected branch hook declined`（GH006） | 目标是受保护分支（如 main） | 改建普通分支后发 PR，或让管理员放行 |
+| `remote: Permission ... denied` / 403 | 对该仓库没有写权限 | 确认账号权限；fork 后推到自己的 fork |
+| `fatal: 'origin' does not appear to be a git repository` | 没有名为 origin 的远程 | `git remote -v` 查看，必要时 `git remote add origin <URL>` |
+| 推上去了但 `git branch -r` 看不到 | 只推送不刷新缓存的边界情况 | `git fetch origin` 后再看；或 `git ls-remote --heads origin` |
+| `error: --set-upstream requires ...` | `-u` 后面缺远程或分支名 | 写全 `git push -u origin <分支名>` |
+
+---
+
 ## 全命令速查表
 
 | 场景 | 命令 |
@@ -722,6 +858,11 @@ git switch -c tmp origin/main   # ✅ 想基于远程状态做实验：新建一
 | 看跟踪关系与领先落后 | `git branch -vv` |
 | 实时查云端分支 | `git ls-remote --heads origin` |
 | 清理已删的远程引用 | `git fetch --prune` |
+| **新增云端分支** | `git switch -c <名>` → `git push -u origin <名>` |
+| 云端用别的名字 | `git push -u origin 本地名:云端名` |
+| 不建本地分支直接造云端分支 | `git push origin HEAD:refs/heads/<新分支>` |
+| 基于远程主干拉分支 | `git fetch` → `git switch -c <名> origin/main` → `git push -u origin <名>` |
+| 删除云端分支 | `git push origin --delete <名>` |
 | 配置身份 | `git config --global user.name/user.email` |
 | 设编辑器为 Vim | `git config --global core.editor "vim"` |
 | 看状态 | `git status` |
@@ -773,6 +914,7 @@ git switch -c tmp origin/main   # ✅ 想基于远程状态做实验：新建一
 6. 故意制造一次冲突（两个分支改同一行），走一遍「status → 手工改 → add → commit」。
 7. 换个目录练克隆：`git clone --depth 1 -b main <你的仓库地址> demo-clone`，再用 `git remote -v` / `git branch -a` / `git log -1` 三条验证。
 8. 在克隆出来的仓库里依次跑 `git branch`、`git branch -r`、`git branch -a`、`git branch -vv`，对照前缀和方括号，认清哪些是本地、哪些是远程缓存。
+9. 练一次新增云端分支：`git switch -c test-branch` → `git push -u origin test-branch`，看输出里的 `[new branch]`，再用 `git ls-remote --heads origin` 确认，最后 `git push origin --delete test-branch` 删掉。
 
 ## 来源
 
@@ -780,6 +922,7 @@ git switch -c tmp origin/main   # ✅ 想基于远程状态做实验：新建一
 - `git sparse-checkout`：<https://git-scm.com/docs/git-sparse-checkout>
 - `git branch`（`-r` / `-a` / `-vv` / `--show-current`）：<https://git-scm.com/docs/git-branch>
 - `git ls-remote`（实时查询远程引用）：<https://git-scm.com/docs/git-ls-remote>
+- `git push`（refspec `源:目标`、`-u`、`--delete`、`--force-with-lease`）：<https://git-scm.com/docs/git-push>
 - Git 官方文档 `git commit`（`-m` / `-F` / `--amend` / 编辑器选择）：<https://git-scm.com/docs/git-commit>
 - `git config`（`core.editor`、`commit.template`）：<https://git-scm.com/docs/git-config>
 - `git switch` / `git restore`（Git 2.23 引入）：<https://git-scm.com/docs/git-switch>、<https://git-scm.com/docs/git-restore>
